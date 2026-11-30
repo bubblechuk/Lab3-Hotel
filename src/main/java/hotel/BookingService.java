@@ -4,6 +4,8 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,6 +14,9 @@ public class BookingService {
     private static final Logger LOGGER = LoggerFactory.getLogger(BookingService.class);
 
     private final IBookingRepository bookingRepository;
+    private final ApplicationConfig config;
+    private final Map<Integer, Integer> activeBookingsByGuest = new HashMap<>();
+
     private final Counter operationsTotal;
     private final Counter operationsSuccessTotal;
     private final Counter operationsErrorTotal;
@@ -21,11 +26,19 @@ public class BookingService {
     private final Counter bookingsErrorTotal;
 
     public BookingService(IBookingRepository bookingRepository) {
-        this(bookingRepository, new SimpleMeterRegistry());
+        this(bookingRepository, new SimpleMeterRegistry(), new ApplicationConfig());
     }
 
     public BookingService(IBookingRepository bookingRepository, MeterRegistry meterRegistry) {
+        this(bookingRepository, meterRegistry, new ApplicationConfig());
+    }
+
+    public BookingService(
+            IBookingRepository bookingRepository,
+            MeterRegistry meterRegistry,
+            ApplicationConfig config) {
         this.bookingRepository = bookingRepository;
+        this.config = config;
         this.operationsTotal = Counter.builder("application_operations_total")
                 .description("Total number of application operations")
                 .register(meterRegistry);
@@ -55,11 +68,24 @@ public class BookingService {
         LOGGER.info("Booking request received for guestId={} and roomId={} (from {} to {})",
                 guestId, roomId, startDate, endDate);
 
-        if (startDate == null || endDate == null || startDate.after(endDate)) {
+        if (guestId == null || startDate == null || endDate == null || startDate.after(endDate)) {
             operationsErrorTotal.increment();
             bookingsErrorTotal.increment();
-            LOGGER.warn("Invalid date range for booking: guestId={}, roomId={}, start={}, end={}",
+            LOGGER.warn("Invalid parameters for booking: guestId={}, roomId={}, start={}, end={}",
                     guestId, roomId, startDate, endDate);
+            return false;
+        }
+
+        int currentActive = activeBookingsByGuest.getOrDefault(guestId, 0);
+        if (currentActive >= config.getMaxActiveBookingsPerGuest()) {
+            operationsErrorTotal.increment();
+            bookingsErrorTotal.increment();
+            LOGGER.warn(
+                    "Booking limit reached for guestId={}: active={}, maxAllowed={} (env={})",
+                    guestId,
+                    currentActive,
+                    config.getMaxActiveBookingsPerGuest(),
+                    config.getEnvironment());
             return false;
         }
 
@@ -71,6 +97,7 @@ public class BookingService {
                 LOGGER.warn("Room {} is already booked or unavailable for guest {}", roomId, guestId);
                 return false;
             }
+            activeBookingsByGuest.put(guestId, currentActive + 1);
             operationsSuccessTotal.increment();
             bookingsSuccessTotal.increment();
             LOGGER.info("Room {} successfully booked for guest {}", roomId, guestId);
@@ -88,13 +115,29 @@ public class BookingService {
         operationsTotal.increment();
         LOGGER.info("Cancellation request received for guestId={} and roomId={}", guestId, roomId);
 
+        if (!config.isAllowCancellation()) {
+            operationsErrorTotal.increment();
+            LOGGER.warn(
+                    "Cancellation is disabled in environment '{}' (guestId={}, roomId={})",
+                    config.getEnvironment(),
+                    guestId,
+                    roomId);
+            return false;
+        }
+
         try {
             Booking booking = bookingRepository.unBook(guestId, roomId);
             if (booking == null) {
                 operationsErrorTotal.increment();
-                LOGGER.warn("Cancellation rejected: active booking not found for guestId={} and roomId={}",
-                        guestId, roomId);
+                LOGGER.warn(
+                        "Cancellation rejected: active booking not found for guestId={} and roomId={}",
+                        guestId,
+                        roomId);
                 return false;
+            }
+            int currentActive = activeBookingsByGuest.getOrDefault(guestId, 0);
+            if (currentActive > 0) {
+                activeBookingsByGuest.put(guestId, currentActive - 1);
             }
             operationsSuccessTotal.increment();
             LOGGER.info("Booking {} successfully canceled for guest {}", booking.Id, guestId);

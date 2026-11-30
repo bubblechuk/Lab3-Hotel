@@ -1,6 +1,30 @@
 pipeline {
     agent any
+
+    parameters {
+        choice(
+            name: 'APP_ENV',
+            choices: ['dev', 'test'],
+            description: 'Выбор окружения конфигурации (dev или test)'
+        )
+    }
+
     stages {
+        stage('Validate Config') {
+            steps {
+                script {
+                    def allowedEnvs = ['dev', 'test']
+                    if (!allowedEnvs.contains(params.APP_ENV)) {
+                        error("Неподдерживаемое окружение: '${params.APP_ENV}'. Разрешены только: ${allowedEnvs}")
+                    }
+                    def configPath = "config/${params.APP_ENV}.properties"
+                    if (!fileExists(configPath)) {
+                        error("Файл конфигурации не найден: ${configPath}")
+                    }
+                    echo "Выбрано корректное окружение: ${params.APP_ENV} (${configPath})"
+                }
+            }
+        }
         stage('Build') {
             steps {
                 sh 'mvn compile'
@@ -34,6 +58,11 @@ pipeline {
                         exit 1
                     fi
                 '''
+            }
+        }
+        stage('Verify Config') {
+            steps {
+                sh "java -Dapp.config=config/${params.APP_ENV}.properties -jar target/Lab02-1.0-SNAPSHOT.jar"
             }
         }
     }
