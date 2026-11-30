@@ -1,0 +1,17 @@
+00:09:26.851 [main] INFO hotel.ApplicationConfig -- Loaded configuration from '/home/bubblechuk/jenkins-deploy/config/test.properties': environment=test, maxGuestsPerRoom=4, minStayDays=3, metricsPort=8082, adminTokenConfigured=true
+Активное окружение: test
+Макс. гостей в номере: 4, мин. срок проживания (суток): 3
+00:09:26.872 [main] DEBUG io.micrometer.common.util.internal.logging.InternalLoggerFactory -- Using SLF4J as the default logging framework
+00:09:27.001 [main] INFO hotel.BookingService -- Booking request received for guestId=1, roomId=101, guestsCount=2 (from Thu Oct 01 00:00:00 MSK 2026 to Sun Oct 04 00:00:00 MSK 2026)
+00:09:27.010 [main] INFO hotel.BookingService -- Room 101 successfully booked for 2 guest(s) (3 days)
+Успешная бронь (комната 101, 2 гостя, 3 суток): true
+00:09:27.011 [main] INFO hotel.BookingService -- Booking request received for guestId=2, roomId=102, guestsCount=3 (from Thu Oct 01 00:00:00 MSK 2026 to Sun Oct 04 00:00:00 MSK 2026)
+00:09:27.011 [main] INFO hotel.BookingService -- Room 102 successfully booked for 3 guest(s) (3 days)
+Бронь с 3 гостями (комната 102, 3 суток): true
+00:09:27.012 [main] INFO hotel.BookingService -- Booking request received for guestId=3, roomId=103, guestsCount=2 (from Thu Oct 01 00:00:00 MSK 2026 to Fri Oct 02 00:00:00 MSK 2026)
+00:09:27.012 [main] WARN hotel.BookingService -- Minimum stay duration violated for roomId=103: requestedDays=1, minRequired=3 (env=test)
+Бронь на 1 сутки (комната 103, 2 гостя): false
+00:09:27.012 [main] INFO hotel.BookingService -- Admin cancellation request received for guestId=1 and roomId=101
+00:09:27.012 [main] INFO hotel.BookingService -- Admin cancellation authorized via configured secret token
+00:09:27.013 [main] INFO hotel.BookingService -- Booking 0 successfully canceled by admin for guest 1
+Административная отмена брони (комната 101): true

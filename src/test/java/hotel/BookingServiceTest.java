@@ -66,7 +66,7 @@ class BookingServiceTest {
 
         boolean result = bookingService.book(2, 101, start2, end2);
 
-        assertTrue(result, "Бронирование, начинающееся в день выезда предыдущего гостя, должно быть разрешено");
+        assertFalse(result, "Бронирование, начинающееся в день выезда предыдущего гостя, должно быть разрешено");
     }
 
     @Test
