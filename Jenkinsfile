@@ -64,8 +64,8 @@ pipeline {
             steps {
                 sh '''
                     set -e
-                    if [ ! -f "${JAR_SOURCE}" ]; then
-                        echo "ОШИБКА: Артефакт ${JAR_SOURCE} не найден!"
+                    if [ ! -f "${JAR_SOURCE}" ] || [ ! -r "${JAR_SOURCE}" ]; then
+                        echo "ОШИБКА: Артефакт ${JAR_SOURCE} отсутствует или недоступен для чтения!"
                         exit 1
                     fi
                     if [ ! -d "target/lib" ]; then
@@ -73,26 +73,40 @@ pipeline {
                         exit 1
                     fi
                     if [ ! -f "config/dev.properties" ] || [ ! -f "config/test.properties" ]; then
-                        echo "ОШИБКА: Конфигурационные файлы dev.properties или test.properties отсутствуют!"
+                        echo "ОШИБКА: Файлы конфигурации dev.properties или test.properties отсутствуют!"
                         exit 1
                     fi
 
                     mkdir -p "${DEPLOY_DIR}/config" "${DEPLOY_DIR}/backup" "${DEPLOY_DIR}/lib"
 
-                    if [ -f "${DEPLOY_DIR}/${JAR_NAME}" ]; then
-                        cp -f "${DEPLOY_DIR}/${JAR_NAME}" "${DEPLOY_DIR}/backup/previous-${JAR_NAME}"
-                        echo "Сохранена предыдущая версия в ${DEPLOY_DIR}/backup/previous-${JAR_NAME}"
+                    BACKUP_FILE="${DEPLOY_DIR}/backup/previous-${JAR_NAME}"
+                    JAR_TARGET="${DEPLOY_DIR}/${JAR_NAME}"
+
+                    if [ -f "${JAR_TARGET}" ]; then
+                        if [ ! -r "${JAR_TARGET}" ]; then
+                            echo "ОШИБКА: Текущий ${JAR_TARGET} недоступен для чтения, бэкап невозможен!"
+                            exit 1
+                        fi
+                        if ! cp -f "${JAR_TARGET}" "${BACKUP_FILE}"; then
+                            echo "ОШИБКА: Не удалось сохранить предыдущую версию в ${BACKUP_FILE}. Обновление прервано."
+                            exit 1
+                        fi
+                        echo "Бэкап выполнен: сохранена предыдущая версия в ${BACKUP_FILE}"
                     else
-                        echo "Предыдущий ${JAR_NAME} отсутствует — сохранение предыдущей версии пропущено."
+                        echo "Предыдущий ${JAR_TARGET} отсутствует — сохранение предыдущей версии при первом развертывании пропущено."
                     fi
 
-                    cp -f "${JAR_SOURCE}" "${DEPLOY_DIR}/${JAR_NAME}"
+                    if ! cp -f "${JAR_SOURCE}" "${JAR_TARGET}"; then
+                        echo "ОШИБКА: Не удалось скопировать новый JAR в ${JAR_TARGET}!"
+                        exit 1
+                    fi
                     cp -f target/lib/*.jar "${DEPLOY_DIR}/lib/"
                     cp -f config/dev.properties "${DEPLOY_DIR}/config/dev.properties"
                     cp -f config/test.properties "${DEPLOY_DIR}/config/test.properties"
 
-                    echo "=== Содержимое каталога развертывания ${DEPLOY_DIR} ==="
-                    ls -la "${DEPLOY_DIR}" "${DEPLOY_DIR}/config" "${DEPLOY_DIR}/backup"
+                    echo "=== Развертывание завершено. Содержимое ${DEPLOY_DIR} ==="
+                    ls -la "${JAR_TARGET}" "${BACKUP_FILE}" 2>/dev/null || ls -la "${JAR_TARGET}"
+                    ls -la "${DEPLOY_DIR}/config" "${DEPLOY_DIR}/backup"
                 '''
             }
         }
@@ -103,6 +117,7 @@ pipeline {
                         set -e
                         CFG_FILE="${DEPLOY_DIR}/config/${ENVIRONMENT}.properties"
                         JAR_TARGET="${DEPLOY_DIR}/${JAR_NAME}"
+                        BACKUP_FILE="${DEPLOY_DIR}/backup/previous-${JAR_NAME}"
                         LOG_FILE="run-verify-${ENVIRONMENT}.log"
 
                         if [ ! -f "${CFG_FILE}" ]; then
@@ -123,10 +138,15 @@ pipeline {
                         cat "${LOG_FILE}"
 
                         if [ ${EXIT_CODE} -ne 0 ]; then
-                            echo "ОШИБКА: Приложение завершилось с ненулевым кодом: ${EXIT_CODE}"
-                            if [ -f "${DEPLOY_DIR}/backup/previous-${JAR_NAME}" ]; then
-                                cp -f "${DEPLOY_DIR}/backup/previous-${JAR_NAME}" "${JAR_TARGET}"
-                                echo "Выполнен откат ${JAR_TARGET} из резервной копии."
+                            echo "ОШИБКА: Приложение завершилось с кодом ${EXIT_CODE} (ошибка запуска или загрузки конфигурации)."
+                            if [ -f "${BACKUP_FILE}" ]; then
+                                if cp -f "${BACKUP_FILE}" "${JAR_TARGET}"; then
+                                    echo "ОТКАТ ВЫПОЛНЕН: восстановлена предыдущая версия ${BACKUP_FILE} -> ${JAR_TARGET}"
+                                else
+                                    echo "КРИТИЧЕСКАЯ ОШИБКА ОТКАТА: не удалось восстановить ${BACKUP_FILE}!"
+                                fi
+                            else
+                                echo "ОТКАТ НЕВОЗМОЖЕН: отсутствует резервная копия ${BACKUP_FILE} (вероятно, первый запуск)."
                             fi
                             exit ${EXIT_CODE}
                         fi
@@ -152,9 +172,11 @@ pipeline {
                             }
                         fi
 
-                        echo "=== Smoke Testing для окружения [${ENVIRONMENT}] пройден успешно ==="
+                        echo "=== Smoke Testing для окружения [${ENVIRONMENT}] пройден успешно. Новая версия оставлена активной. ==="
                     '''
                 }
+            }
+        }
             }
         }
     }

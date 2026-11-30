@@ -1,17 +1,17 @@
-00:03:44.006 [main] INFO hotel.ApplicationConfig -- Loaded configuration from '/home/bubblechuk/jenkins-deploy/config/dev.properties': environment=dev, maxGuestsPerRoom=2, minStayDays=1, metricsPort=8081, adminTokenConfigured=true
+01:01:46.080 [main] INFO hotel.ApplicationConfig -- Loaded configuration from '/home/bubblechuk/jenkins-deploy/config/dev.properties': environment=dev, maxGuestsPerRoom=2, minStayDays=1, metricsPort=8081, adminTokenConfigured=true
 Активное окружение: dev
 Макс. гостей в номере: 2, мин. срок проживания (суток): 1
-00:03:44.032 [main] DEBUG io.micrometer.common.util.internal.logging.InternalLoggerFactory -- Using SLF4J as the default logging framework
-00:03:44.180 [main] INFO hotel.BookingService -- Booking request received for guestId=1, roomId=101, guestsCount=2 (from Thu Oct 01 00:00:00 MSK 2026 to Sun Oct 04 00:00:00 MSK 2026)
-00:03:44.190 [main] INFO hotel.BookingService -- Room 101 successfully booked for 2 guest(s) (3 days)
+01:01:46.102 [main] DEBUG io.micrometer.common.util.internal.logging.InternalLoggerFactory -- Using SLF4J as the default logging framework
+01:01:46.329 [main] INFO hotel.BookingService -- Booking request received for guestId=1, roomId=101, guestsCount=2 (from Thu Oct 01 00:00:00 MSK 2026 to Sun Oct 04 00:00:00 MSK 2026)
+01:01:46.337 [main] INFO hotel.BookingService -- Room 101 successfully booked for 2 guest(s) (3 days)
 Успешная бронь (комната 101, 2 гостя, 3 суток): true
-00:03:44.192 [main] INFO hotel.BookingService -- Booking request received for guestId=2, roomId=102, guestsCount=3 (from Thu Oct 01 00:00:00 MSK 2026 to Sun Oct 04 00:00:00 MSK 2026)
-00:03:44.192 [main] WARN hotel.BookingService -- Room capacity exceeded for roomId=102: requestedGuests=3, maxAllowed=2 (env=dev)
+01:01:46.339 [main] INFO hotel.BookingService -- Booking request received for guestId=2, roomId=102, guestsCount=3 (from Thu Oct 01 00:00:00 MSK 2026 to Sun Oct 04 00:00:00 MSK 2026)
+01:01:46.339 [main] WARN hotel.BookingService -- Room capacity exceeded for roomId=102: requestedGuests=3, maxAllowed=2 (env=dev)
 Бронь с 3 гостями (комната 102, 3 суток): false
-00:03:44.193 [main] INFO hotel.BookingService -- Booking request received for guestId=3, roomId=103, guestsCount=2 (from Thu Oct 01 00:00:00 MSK 2026 to Fri Oct 02 00:00:00 MSK 2026)
-00:03:44.193 [main] INFO hotel.BookingService -- Room 103 successfully booked for 2 guest(s) (1 days)
+01:01:46.339 [main] INFO hotel.BookingService -- Booking request received for guestId=3, roomId=103, guestsCount=2 (from Thu Oct 01 00:00:00 MSK 2026 to Fri Oct 02 00:00:00 MSK 2026)
+01:01:46.340 [main] INFO hotel.BookingService -- Room 103 successfully booked for 2 guest(s) (1 days)
 Бронь на 1 сутки (комната 103, 2 гостя): true
-00:03:44.193 [main] INFO hotel.BookingService -- Admin cancellation request received for guestId=1 and roomId=101
-00:03:44.193 [main] INFO hotel.BookingService -- Admin cancellation authorized via configured secret token
-00:03:44.194 [main] INFO hotel.BookingService -- Booking 0 successfully canceled by admin for guest 1
+01:01:46.340 [main] INFO hotel.BookingService -- Admin cancellation request received for guestId=1 and roomId=101
+01:01:46.340 [main] INFO hotel.BookingService -- Admin cancellation authorized via configured secret token
+01:01:46.341 [main] INFO hotel.BookingService -- Booking 0 successfully canceled by admin for guest 1
 Административная отмена брони (комната 101): true
