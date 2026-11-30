@@ -16,9 +16,8 @@ public class Main {
     public static void main(String[] args) throws IOException {
         ApplicationConfig config = ApplicationConfig.load();
         System.out.println("=== Запуск системы бронирования [" + config.getEnvironment() + "] ===");
-        System.out.println("Лимит активных броней на гостя: "
-                + config.getMaxActiveBookingsPerGuest()
-                + ", отмена разрешена: " + config.isAllowCancellation());
+        System.out.println("Макс. гостей в номере: " + config.getMaxGuestsPerRoom()
+                + ", мин. срок проживания (суток): " + config.getMinStayDays());
 
         IBookingRepository repository = new BookingRepository();
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
@@ -37,28 +36,33 @@ public class Main {
         });
         server.start();
 
-        Date start = createDate(2026, 10, 1);
-        Date end = createDate(2026, 10, 5);
+        Date day1 = createDate(2026, 10, 1);
+        Date day2 = createDate(2026, 10, 2); // 1 сутки
+        Date day5 = createDate(2026, 10, 5); // 4 суток
 
-        // Демонстрация влияния конфигурации: две брони подряд на одного и того же гостя (guestId=1)
-        boolean firstBooking = bookingService.book(1, 101, start, end);
-        boolean secondBooking = bookingService.book(1, 102, start, end);
-        System.out.println("Бронь 1 (guestId=1, room=101): " + firstBooking);
-        System.out.println("Бронь 2 (guestId=1, room=102): " + secondBooking);
+        // 1. Бронь на 1 сутки для 2 гостей (в dev пройдет, в test отклонится по сроку < 3 суток)
+        boolean shortStayBooking = bookingService.book(1, 101, 2, day1, day2);
+        System.out.println("Бронь 1 (2 гостя, 1 сутки): " + shortStayBooking);
 
-        // Демонстрация влияния параметра allow.cancellation
-        boolean canceled = bookingService.unBook(1, 101);
-        System.out.println("Отмена брони (guestId=1, room=101): " + canceled);
+        // 2. Бронь на 4 суток для 3 гостей (в dev отклонится по вместимости > 2, в test пройдет)
+        boolean groupBooking = bookingService.book(2, 102, 3, day1, day5);
+        System.out.println("Бронь 2 (3 гостя, 4 суток): " + groupBooking);
+
+        // 3. Административная отмена с использованием секретного токена
+        int roomToCancel = shortStayBooking ? 101 : 102;
+        int guestToCancel = shortStayBooking ? 1 : 2;
+        boolean adminCanceled = bookingService.unBook(guestToCancel, roomToCancel);
+        System.out.println("Административная отмена брони (room=" + roomToCancel + "): "
+                + adminCanceled);
 
         runConsoleMenu(bookingService, server);
     }
 
     private static void runConsoleMenu(BookingService bookingService, HttpServer server) {
         int nextRoomId = 200;
-        Date start = createDate(2026, 10, 1);
-        Date end = createDate(2026, 10, 5);
-        Date startOccupied = createDate(2026, 10, 3);
-        Date endOccupied = createDate(2026, 10, 12);
+        Date day1 = createDate(2026, 10, 1);
+        Date day2 = createDate(2026, 10, 2);
+        Date day5 = createDate(2026, 10, 5);
 
         try (Scanner scanner = new Scanner(System.in)) {
             boolean running = true;
@@ -67,27 +71,23 @@ public class Main {
                     server.stop(0);
                     break;
                 }
-                System.out.println("\nВыберите действие: 1 - бронь для guestId=1 (проверка лимита), "
-                        + "2 - бронь занятого номера 101, 3 - отмена брони guestId=1, "
-                        + "4 - ошибка дат, 0 - выход:");
+                System.out.println("\nВыберите действие: 1 - бронь на 1 сутки (2 гостя), "
+                        + "2 - бронь на 4 суток (3 гостя), 3 - админ-отмена комнаты 200, 0 - выход:");
                 String choice = scanner.nextLine().trim();
                 switch (choice) {
                     case "1":
-                        int room = nextRoomId++;
-                        boolean ok = bookingService.book(1, room, start, end);
-                        System.out.println("Бронь комнаты " + room + " для guestId=1: " + ok);
+                        int roomShort = nextRoomId++;
+                        boolean ok1 = bookingService.book(1, roomShort, 2, day1, day2);
+                        System.out.println("Бронь комнаты " + roomShort + " (1 сутки, 2 гостя): " + ok1);
                         break;
                     case "2":
-                        boolean occupied = bookingService.book(2, 101, startOccupied, endOccupied);
-                        System.out.println("Бронь занятого номера: " + occupied);
+                        int roomGroup = nextRoomId++;
+                        boolean ok2 = bookingService.book(2, roomGroup, 3, day1, day5);
+                        System.out.println("Бронь комнаты " + roomGroup + " (4 суток, 3 гостя): " + ok2);
                         break;
                     case "3":
-                        boolean unbooked = bookingService.unBook(1, 102);
-                        System.out.println("Отмена брони guestId=1 (room=102): " + unbooked);
-                        break;
-                    case "4":
-                        boolean err = bookingService.book(3, 105, end, start);
-                        System.out.println("Бронь с ошибкой дат: " + err);
+                        boolean unbooked = bookingService.unBook(1, 200);
+                        System.out.println("Админ-отмена комнаты 200: " + unbooked);
                         break;
                     case "0":
                         server.stop(0);

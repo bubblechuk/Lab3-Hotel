@@ -16,42 +16,46 @@ public class ApplicationConfig {
     private static final String SECRET_CONFIG_PATH = "config/secret.properties";
 
     private final String environment;
-    private final int maxActiveBookingsPerGuest;
-    private final boolean allowCancellation;
+    private final int maxGuestsPerRoom;
+    private final int minStayDays;
     private final int metricsPort;
     private final String adminToken;
 
     public ApplicationConfig() {
-        this("dev", 5, true, 8081, "default-test-token");
+        this("dev", 4, 1, 8081, "default-test-token");
     }
 
     public ApplicationConfig(
             String environment,
-            int maxActiveBookingsPerGuest,
-            boolean allowCancellation,
+            int maxGuestsPerRoom,
+            int minStayDays,
             int metricsPort) {
-        this(environment, maxActiveBookingsPerGuest, allowCancellation, metricsPort, "");
+        this(environment, maxGuestsPerRoom, minStayDays, metricsPort, "");
     }
 
     public ApplicationConfig(
             String environment,
-            int maxActiveBookingsPerGuest,
-            boolean allowCancellation,
+            int maxGuestsPerRoom,
+            int minStayDays,
             int metricsPort,
             String adminToken) {
         if (environment == null || environment.trim().isEmpty()) {
             throw new IllegalArgumentException("Environment name must not be empty");
         }
-        if (maxActiveBookingsPerGuest <= 0) {
+        if (maxGuestsPerRoom <= 0) {
             throw new IllegalArgumentException(
-                    "booking.max.active.per.guest must be greater than 0");
+                    "booking.max.guests.per.room must be greater than 0");
+        }
+        if (minStayDays <= 0) {
+            throw new IllegalArgumentException(
+                    "booking.min.stay.days must be greater than 0");
         }
         if (metricsPort < 1024 || metricsPort > 65535) {
             throw new IllegalArgumentException("metrics.port must be in range 1024..65535");
         }
         this.environment = environment.trim();
-        this.maxActiveBookingsPerGuest = maxActiveBookingsPerGuest;
-        this.allowCancellation = allowCancellation;
+        this.maxGuestsPerRoom = maxGuestsPerRoom;
+        this.minStayDays = minStayDays;
         this.metricsPort = metricsPort;
         this.adminToken = adminToken == null ? "" : adminToken.trim();
     }
@@ -108,20 +112,20 @@ public class ApplicationConfig {
         }
 
         String env = getRequiredProperty(properties, "app.environment");
-        int maxActive = parseIntProperty(properties, "booking.max.active.per.guest");
-        boolean allowCancel = parseBooleanProperty(properties, "booking.allow.cancellation");
+        int maxGuests = parseIntProperty(properties, "booking.max.guests.per.room");
+        int minDays = parseIntProperty(properties, "booking.min.stay.days");
         int port = parseIntProperty(properties, "metrics.port");
         String token = resolveAdminToken();
 
-        ApplicationConfig config = new ApplicationConfig(env, maxActive, allowCancel, port, token);
+        ApplicationConfig config = new ApplicationConfig(env, maxGuests, minDays, port, token);
         boolean tokenConfigured = !config.adminToken.isEmpty();
         LOGGER.info(
-                "Loaded configuration from '{}': environment={}, maxActivePerGuest={}, "
-                        + "allowCancellation={}, metricsPort={}, adminTokenConfigured={}",
+                "Loaded configuration from '{}': environment={}, maxGuestsPerRoom={}, "
+                        + "minStayDays={}, metricsPort={}, adminTokenConfigured={}",
                 configPathStr,
                 config.environment,
-                config.maxActiveBookingsPerGuest,
-                config.allowCancellation,
+                config.maxGuestsPerRoom,
+                config.minStayDays,
                 config.metricsPort,
                 tokenConfigured);
         return config;
@@ -145,25 +149,16 @@ public class ApplicationConfig {
         }
     }
 
-    private static boolean parseBooleanProperty(Properties props, String key) {
-        String raw = getRequiredProperty(props, key);
-        if (!"true".equalsIgnoreCase(raw) && !"false".equalsIgnoreCase(raw)) {
-            throw new IllegalArgumentException(
-                    "Invalid boolean value for property '" + key + "': " + raw);
-        }
-        return Boolean.parseBoolean(raw);
-    }
-
     public String getEnvironment() {
         return environment;
     }
 
-    public int getMaxActiveBookingsPerGuest() {
-        return maxActiveBookingsPerGuest;
+    public int getMaxGuestsPerRoom() {
+        return maxGuestsPerRoom;
     }
 
-    public boolean isAllowCancellation() {
-        return allowCancellation;
+    public int getMinStayDays() {
+        return minStayDays;
     }
 
     public int getMetricsPort() {
