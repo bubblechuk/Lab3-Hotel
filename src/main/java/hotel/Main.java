@@ -63,6 +63,10 @@ public class Main {
         try (Scanner scanner = new Scanner(System.in)) {
             boolean running = true;
             while (running) {
+                if (!scanner.hasNextLine()) {
+                    server.stop(0);
+                    break;
+                }
                 System.out.println("\nВыберите действие: 1 - бронь для guestId=1 (проверка лимита), "
                         + "2 - бронь занятого номера 101, 3 - отмена брони guestId=1, "
                         + "4 - ошибка дат, 0 - выход:");
