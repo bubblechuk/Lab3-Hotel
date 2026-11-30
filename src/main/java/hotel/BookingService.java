@@ -125,6 +125,14 @@ public class BookingService {
             return false;
         }
 
+        if (config.getAdminToken() == null || config.getAdminToken().isEmpty()) {
+            operationsErrorTotal.increment();
+            LOGGER.warn("Cancellation rejected: admin token is missing (guestId={}, roomId={})",
+                    guestId, roomId);
+            return false;
+        }
+        LOGGER.info("Cancellation authorized via configured admin token");
+
         try {
             Booking booking = bookingRepository.unBook(guestId, roomId);
             if (booking == null) {

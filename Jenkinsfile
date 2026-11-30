@@ -62,7 +62,11 @@ pipeline {
         }
         stage('Verify Config') {
             steps {
-                sh "java -Dapp.config=config/${params.APP_ENV}.properties -jar target/Lab02-1.0-SNAPSHOT.jar"
+                withCredentials([string(credentialsId: 'hotel-admin-token', variable: 'HOTEL_ADMIN_TOKEN')]) {
+                    sh '''
+                        java -Dapp.config=config/${APP_ENV}.properties -jar target/Lab02-1.0-SNAPSHOT.jar
+                    '''
+                }
             }
         }
     }

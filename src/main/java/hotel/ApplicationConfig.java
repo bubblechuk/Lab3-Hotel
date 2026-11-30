@@ -13,14 +13,16 @@ public class ApplicationConfig {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApplicationConfig.class);
     private static final String DEFAULT_CONFIG_PATH = "config/dev.properties";
+    private static final String SECRET_CONFIG_PATH = "config/secret.properties";
 
     private final String environment;
     private final int maxActiveBookingsPerGuest;
     private final boolean allowCancellation;
     private final int metricsPort;
+    private final String adminToken;
 
     public ApplicationConfig() {
-        this("dev", 5, true, 8081);
+        this("dev", 5, true, 8081, "default-test-token");
     }
 
     public ApplicationConfig(
@@ -28,6 +30,15 @@ public class ApplicationConfig {
             int maxActiveBookingsPerGuest,
             boolean allowCancellation,
             int metricsPort) {
+        this(environment, maxActiveBookingsPerGuest, allowCancellation, metricsPort, "");
+    }
+
+    public ApplicationConfig(
+            String environment,
+            int maxActiveBookingsPerGuest,
+            boolean allowCancellation,
+            int metricsPort,
+            String adminToken) {
         if (environment == null || environment.trim().isEmpty()) {
             throw new IllegalArgumentException("Environment name must not be empty");
         }
@@ -42,6 +53,7 @@ public class ApplicationConfig {
         this.maxActiveBookingsPerGuest = maxActiveBookingsPerGuest;
         this.allowCancellation = allowCancellation;
         this.metricsPort = metricsPort;
+        this.adminToken = adminToken == null ? "" : adminToken.trim();
     }
 
     public static String resolveConfigPath() {
@@ -54,6 +66,27 @@ public class ApplicationConfig {
             return envVar.trim();
         }
         return DEFAULT_CONFIG_PATH;
+    }
+
+    private static String resolveAdminToken() {
+        String envToken = System.getenv("HOTEL_ADMIN_TOKEN");
+        if (envToken != null && !envToken.trim().isEmpty()) {
+            return envToken.trim();
+        }
+        Path secretPath = Paths.get(SECRET_CONFIG_PATH);
+        if (Files.exists(secretPath) && Files.isRegularFile(secretPath)) {
+            Properties secretProps = new Properties();
+            try (InputStream input = Files.newInputStream(secretPath)) {
+                secretProps.load(input);
+                String fileToken = secretProps.getProperty("app.admin.token");
+                if (fileToken != null && !fileToken.trim().isEmpty()) {
+                    return fileToken.trim();
+                }
+            } catch (IOException e) {
+                LOGGER.warn("Failed to read local secret file: {}", secretPath.toAbsolutePath(), e);
+            }
+        }
+        return "";
     }
 
     public static ApplicationConfig load() {
@@ -78,16 +111,19 @@ public class ApplicationConfig {
         int maxActive = parseIntProperty(properties, "booking.max.active.per.guest");
         boolean allowCancel = parseBooleanProperty(properties, "booking.allow.cancellation");
         int port = parseIntProperty(properties, "metrics.port");
+        String token = resolveAdminToken();
 
-        ApplicationConfig config = new ApplicationConfig(env, maxActive, allowCancel, port);
+        ApplicationConfig config = new ApplicationConfig(env, maxActive, allowCancel, port, token);
+        boolean tokenConfigured = !config.adminToken.isEmpty();
         LOGGER.info(
                 "Loaded configuration from '{}': environment={}, maxActivePerGuest={}, "
-                        + "allowCancellation={}, metricsPort={}",
+                        + "allowCancellation={}, metricsPort={}, adminTokenConfigured={}",
                 configPathStr,
                 config.environment,
                 config.maxActiveBookingsPerGuest,
                 config.allowCancellation,
-                config.metricsPort);
+                config.metricsPort,
+                tokenConfigured);
         return config;
     }
 
@@ -132,5 +168,9 @@ public class ApplicationConfig {
 
     public int getMetricsPort() {
         return metricsPort;
+    }
+
+    public String getAdminToken() {
+        return adminToken;
     }
 }
