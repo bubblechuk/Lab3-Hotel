@@ -41,19 +41,15 @@ public class Main {
         Date day4 = createDate(2026, 10, 4); // 3 суток
         Date day5 = createDate(2026, 10, 5); // 4 суток
 
-        // 1. Успешное бронирование (2 гостя, 3 суток — подходит для dev и test)
         boolean validBooking = bookingService.book(1, 101, 2, day1, day4);
         System.out.println("Успешная бронь (комната 101, 2 гостя, 3 суток): " + validBooking);
 
-        // 2. Проверка отказа по вместимости (3 гостя: в dev при лимите 2 будет false, в test при лимите 4 — true)
         boolean capacityBooking = bookingService.book(2, 102, 3, day1, day4);
         System.out.println("Бронь с 3 гостями (комната 102, 3 суток): " + capacityBooking);
 
-        // 3. Проверка отказа по минимальному сроку (1 сутки: в dev при минимуме 1 будет true, в test при минимуме 3 — false)
         boolean minStayBooking = bookingService.book(3, 103, 2, day1, day2);
         System.out.println("Бронь на 1 сутки (комната 103, 2 гостя): " + minStayBooking);
 
-        // 4. Административная отмена первой брони с использованием секретного токена
         boolean adminCanceled = bookingService.unBook(1, 101);
         System.out.println("Административная отмена брони (комната 101): " + adminCanceled);
 
