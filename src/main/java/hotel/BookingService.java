@@ -14,6 +14,8 @@ public class BookingService {
 
     private final IBookingRepository bookingRepository;
     private final ApplicationConfig config;
+    private final NotificationService notificationService;
+    private final Counter applicationErrorsTotal;
 
     private final Counter operationsTotal;
     private final Counter operationsSuccessTotal;
@@ -22,21 +24,41 @@ public class BookingService {
     private final Counter bookingsSuccessTotal;
     private final Counter bookingsOccupiedTotal;
     private final Counter bookingsErrorTotal;
+    private final Counter notificationsErrorTotal;
 
     public BookingService(IBookingRepository bookingRepository) {
-        this(bookingRepository, new SimpleMeterRegistry(), new ApplicationConfig());
+        this(
+                bookingRepository,
+                new SimpleMeterRegistry(),
+                new ApplicationConfig(),
+                new ConsoleNotificationService());
     }
 
     public BookingService(IBookingRepository bookingRepository, MeterRegistry meterRegistry) {
-        this(bookingRepository, meterRegistry, new ApplicationConfig());
+        this(
+                bookingRepository,
+                meterRegistry,
+                new ApplicationConfig(),
+                new ConsoleNotificationService());
     }
 
     public BookingService(
             IBookingRepository bookingRepository,
             MeterRegistry meterRegistry,
             ApplicationConfig config) {
+        this(bookingRepository, meterRegistry, config, new ConsoleNotificationService());
+    }
+
+    public BookingService(
+            IBookingRepository bookingRepository,
+            MeterRegistry meterRegistry,
+            ApplicationConfig config,
+            NotificationService notificationService) {
         this.bookingRepository = bookingRepository;
         this.config = config;
+        this.notificationService = notificationService != null
+                ? notificationService
+                : new ConsoleNotificationService();
         this.operationsTotal = Counter.builder("application_operations_total")
                 .description("Total number of application operations")
                 .register(meterRegistry);
@@ -58,6 +80,12 @@ public class BookingService {
         this.bookingsErrorTotal = Counter.builder("hotel_bookings_error_total")
                 .description("Total number of booking errors")
                 .register(meterRegistry);
+        this.applicationErrorsTotal = Counter.builder("application_errors_total")
+                .description("Total number of detected errors and exceptions")
+                .register(meterRegistry);
+        this.notificationsErrorTotal = Counter.builder("hotel_notifications_error_total")
+                .description("Total number of notification delivery errors")
+                .register(meterRegistry);
     }
 
     public boolean book(Integer guestId, Integer roomId, Date startDate, Date endDate) {
@@ -73,30 +101,41 @@ public class BookingService {
         operationsTotal.increment();
         bookingsTotal.increment();
         LOGGER.info(
-                "Booking request received for guestId={}, roomId={}, guestsCount={} (from {} to {})",
+                "Booking operation started: guestId={}, roomId={}, guestsCount={}, start={}, end={}",
                 guestId,
                 roomId,
                 guestsCount,
                 startDate,
                 endDate);
 
-        if (guestId == null || startDate == null || endDate == null || startDate.after(endDate)) {
+        if (guestId == null
+                || guestId <= 0
+                || roomId == null
+                || roomId <= 0
+                || guestsCount <= 0
+                || startDate == null
+                || endDate == null
+                || startDate.after(endDate)) {
             operationsErrorTotal.increment();
+            applicationErrorsTotal.increment();
             bookingsErrorTotal.increment();
-            LOGGER.warn("Invalid parameters for booking: guestId={}, roomId={}, start={}, end={}",
-                    guestId, roomId, startDate, endDate);
+            LOGGER.warn(
+                    "Invalid input data for booking: guestId={}, roomId={}, guestsCount={}",
+                    guestId,
+                    roomId,
+                    guestsCount);
             return false;
         }
 
-        if (guestsCount <= 0 || guestsCount > config.getMaxGuestsPerRoom()) {
+        if (guestsCount > config.getMaxGuestsPerRoom()) {
             operationsErrorTotal.increment();
+            applicationErrorsTotal.increment();
             bookingsErrorTotal.increment();
             LOGGER.warn(
-                    "Room capacity exceeded for roomId={}: requestedGuests={}, maxAllowed={} (env={})",
-                    roomId,
+                    "Business rule violation: requested guests ({}) exceed max allowed ({}) for roomId={}",
                     guestsCount,
                     config.getMaxGuestsPerRoom(),
-                    config.getEnvironment());
+                    roomId);
             return false;
         }
 
@@ -104,13 +143,13 @@ public class BookingService {
         long stayDays = TimeUnit.DAYS.convert(diffMillis, TimeUnit.MILLISECONDS);
         if (stayDays < config.getMinStayDays()) {
             operationsErrorTotal.increment();
+            applicationErrorsTotal.increment();
             bookingsErrorTotal.increment();
             LOGGER.warn(
-                    "Minimum stay duration violated for roomId={}: requestedDays={}, minRequired={} (env={})",
-                    roomId,
+                    "Business rule violation: stay duration ({} days) is less than minimum ({} days) for roomId={}",
                     stayDays,
                     config.getMinStayDays(),
-                    config.getEnvironment());
+                    roomId);
             return false;
         }
 
@@ -118,55 +157,101 @@ public class BookingService {
             boolean success = bookingRepository.book(guestId, roomId, startDate, endDate);
             if (!success) {
                 operationsErrorTotal.increment();
+                applicationErrorsTotal.increment();
                 bookingsOccupiedTotal.increment();
-                LOGGER.warn("Room {} is already booked or unavailable for guest {}", roomId, guestId);
+                LOGGER.warn(
+                        "Business rule violation: room {} is unavailable for requested dates (guestId={})",
+                        roomId,
+                        guestId);
                 return false;
             }
             operationsSuccessTotal.increment();
             bookingsSuccessTotal.increment();
-            LOGGER.info("Room {} successfully booked for {} guest(s) ({} days)",
-                    roomId, guestsCount, stayDays);
+            LOGGER.info(
+                    "Booking operation completed successfully: roomId={}, guestId={}, guestsCount={}, days={}",
+                    roomId,
+                    guestId,
+                    guestsCount,
+                    stayDays);
+            sendBookingNotificationSafe(guestId, roomId, stayDays);
             return true;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             operationsErrorTotal.increment();
+            applicationErrorsTotal.increment();
             bookingsErrorTotal.increment();
-            LOGGER.error("Booking operation failed unexpectedly for guestId={} and roomId={}",
-                    guestId, roomId, e);
+            LOGGER.error(
+                    "Exception occurred during booking operation for guestId={}, roomId={}",
+                    guestId,
+                    roomId,
+                    e);
             return false;
+        }
+    }
+
+    private void sendBookingNotificationSafe(Integer guestId, Integer roomId, long stayDays) {
+        try {
+            notificationService.sendNotification(
+                    "Booking confirmed for guestId=" + guestId
+                            + ", roomId=" + roomId
+                            + ", days=" + stayDays);
+        } catch (RuntimeException e) {
+            applicationErrorsTotal.increment();
+            notificationsErrorTotal.increment();
+            LOGGER.error(
+                    "Notification failed after booking for guestId={}, roomId={}",
+                    guestId,
+                    roomId,
+                    e);
         }
     }
 
     public boolean unBook(Integer guestId, Integer roomId) {
         operationsTotal.increment();
-        LOGGER.info("Admin cancellation request received for guestId={} and roomId={}",
-                guestId, roomId);
+        LOGGER.info("Cancellation operation started: guestId={}, roomId={}", guestId, roomId);
+
+        if (guestId == null || guestId <= 0 || roomId == null || roomId <= 0) {
+            operationsErrorTotal.increment();
+            applicationErrorsTotal.increment();
+            LOGGER.warn("Invalid input data for cancellation: guestId={}, roomId={}", guestId, roomId);
+            return false;
+        }
 
         if (config.getAdminToken() == null || config.getAdminToken().isEmpty()) {
             operationsErrorTotal.increment();
-            LOGGER.warn("Cancellation rejected: admin token is missing (guestId={}, roomId={})",
-                    guestId, roomId);
+            applicationErrorsTotal.increment();
+            LOGGER.warn(
+                    "Business rule violation: admin authorization token is missing for guestId={}, roomId={}",
+                    guestId,
+                    roomId);
             return false;
         }
-        LOGGER.info("Admin cancellation authorized via configured secret token");
 
         try {
             Booking booking = bookingRepository.unBook(guestId, roomId);
             if (booking == null) {
                 operationsErrorTotal.increment();
+                applicationErrorsTotal.increment();
                 LOGGER.warn(
-                        "Cancellation rejected: active booking not found for guestId={} and roomId={}",
+                        "Business rule violation: active booking not found for guestId={}, roomId={}",
                         guestId,
                         roomId);
                 return false;
             }
             operationsSuccessTotal.increment();
-            LOGGER.info("Booking {} successfully canceled by admin for guest {}",
-                    booking.Id, guestId);
+            LOGGER.info(
+                    "Cancellation operation completed successfully: bookingId={}, guestId={}, roomId={}",
+                    booking.Id,
+                    guestId,
+                    roomId);
             return true;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             operationsErrorTotal.increment();
-            LOGGER.error("Cancellation operation failed for guestId={} and roomId={}",
-                    guestId, roomId, e);
+            applicationErrorsTotal.increment();
+            LOGGER.error(
+                    "Exception occurred during cancellation operation for guestId={}, roomId={}",
+                    guestId,
+                    roomId,
+                    e);
             return false;
         }
     }

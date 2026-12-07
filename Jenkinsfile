@@ -45,6 +45,12 @@ pipeline {
                 sh 'mvn test'
             }
         }
+        stage('Reliability Testing') {
+            steps {
+                echo 'Running reliability tests...'
+                sh 'mvn test -Dtest=ReliabilityTests'
+            }
+        }
         stage('Package') {
             steps {
                 sh 'mvn package -DskipTests'

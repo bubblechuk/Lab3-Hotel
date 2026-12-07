@@ -10,20 +10,44 @@ import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Scanner;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class Main {
 
-    public static void main(String[] args) throws IOException {
-        ApplicationConfig config = ApplicationConfig.load();
+    private static final Logger LOGGER = LoggerFactory.getLogger(Main.class);
+
+    public static void main(String[] args) {
+        ApplicationConfig config;
+        try {
+            config = ApplicationConfig.load();
+        } catch (RuntimeException e) {
+            LOGGER.error("Configuration loading failed: {}", e.getMessage(), e);
+            System.err.println("Configuration error: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
+
         System.out.println("Активное окружение: " + config.getEnvironment());
         System.out.println("Макс. гостей в номере: " + config.getMaxGuestsPerRoom()
                 + ", мин. срок проживания (суток): " + config.getMinStayDays());
 
         IBookingRepository repository = new BookingRepository();
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-        BookingService bookingService = new BookingService(repository, registry, config);
+        NotificationService notificationService = new ConsoleNotificationService();
+        BookingService bookingService = new BookingService(
+                repository, registry, config, notificationService);
 
-        HttpServer server = HttpServer.create(new InetSocketAddress(config.getMetricsPort()), 0);
+        HttpServer server;
+        try {
+            server = HttpServer.create(new InetSocketAddress(config.getMetricsPort()), 0);
+        } catch (IOException e) {
+            LOGGER.error("Failed to start metrics HTTP server on port {}", config.getMetricsPort(), e);
+            System.err.println("Metrics server error: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
+
         server.createContext("/metrics", exchange -> {
             String response = registry.scrape();
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
@@ -37,9 +61,9 @@ public class Main {
         server.start();
 
         Date day1 = createDate(2026, 10, 1);
-        Date day2 = createDate(2026, 10, 2); // 1 сутки
-        Date day4 = createDate(2026, 10, 4); // 3 суток
-        Date day5 = createDate(2026, 10, 5); // 4 суток
+        Date day2 = createDate(2026, 10, 2);
+        Date day4 = createDate(2026, 10, 4);
+        Date day5 = createDate(2026, 10, 5);
 
         boolean validBooking = bookingService.book(1, 101, 2, day1, day4);
         System.out.println("Успешная бронь (комната 101, 2 гостя, 3 суток): " + validBooking);
