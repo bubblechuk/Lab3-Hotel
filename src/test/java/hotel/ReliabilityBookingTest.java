@@ -197,7 +197,7 @@ class ReliabilityTests {
         assertFalse(service.book(2, 102, 10, start, end));
         assertEquals(1, recoveryRepo.getBookings().size());
 
-        assertTrue(false);
+        assertTrue(service.book(2, 102, 2, start, end));
         assertEquals(2, recoveryRepo.getBookings().size());
     }
 }
